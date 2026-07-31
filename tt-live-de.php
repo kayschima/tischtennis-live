@@ -10,14 +10,28 @@ Author URI: https://github.com/kayschima
 License: MIT
 */
 
+// Direkter Aufruf der Datei außerhalb von WordPress wird verhindert.
 if (!defined('ABSPATH')) {
     exit;
 }
 
+/**
+ * Hauptklasse des Plugins "Tischtennis Live Ergebnisse".
+ *
+ * Lädt Tabellen- und Spielplan-Daten über die XML-Export-Schnittstelle
+ * einer tischtennislive.de-Installation und stellt sie per Shortcode
+ * im Frontend dar. Enthält außerdem die Einstellungsseite im Backend
+ * (Domain + Cache-Dauer) sowie das Caching via WordPress-Transients.
+ */
 class TT_Live_DE {
 
+    /** @var string Name der WordPress-Option, unter der die Plugin-Einstellungen gespeichert werden. */
     private string $option_name = 'tt_live_de_options';
 
+    /**
+     * Registriert alle WordPress-Hooks: Admin-Menü, Settings-API,
+     * Stylesheet-Einbindung und die beiden Shortcodes.
+     */
     public function __construct() {
         add_action('admin_menu', [$this, 'add_admin_menu']);
         add_action('admin_init', [$this, 'register_settings']);
@@ -26,6 +40,9 @@ class TT_Live_DE {
         add_shortcode('tt_spielplan', [$this, 'render_spielplan']);
     }
 
+    /**
+     * Bindet das Plugin-Stylesheet im Frontend ein (Hook: wp_enqueue_scripts).
+     */
     public function enqueue_styles(): void {
         wp_enqueue_style(
             'tt-live-de',
@@ -35,6 +52,10 @@ class TT_Live_DE {
         );
     }
 
+    /**
+     * Fügt unter "Einstellungen → TT Live DE" eine Optionsseite hinzu
+     * (Hook: admin_menu). Zugriff nur mit der Berechtigung manage_options.
+     */
     public function add_admin_menu(): void {
         add_options_page(
             'Tischtennis Live Einstellungen',
@@ -45,6 +66,11 @@ class TT_Live_DE {
         );
     }
 
+    /**
+     * Registriert die Plugin-Einstellungen über die WordPress Settings-API
+     * (Hook: admin_init): die Optionsgruppe, den Abschnitt "Basis-Einstellungen"
+     * sowie die Felder "Domain" und "Cache-Dauer".
+     */
     public function register_settings(): void {
         register_setting('tt_live_de_group', $this->option_name, [$this, 'sanitize_options']);
 
@@ -72,6 +98,13 @@ class TT_Live_DE {
         );
     }
 
+    /**
+     * Bereinigt die Eingaben aus dem Einstellungsformular vor dem Speichern.
+     *
+     * @param array $input Rohdaten aus dem Formular.
+     * @return array Bereinigte Optionen: 'domain' als validierte URL,
+     *               'cache_minutes' als Integer >= 0.
+     */
     public function sanitize_options(array $input): array {
         $output = [];
         $output['domain'] = isset($input['domain']) ? esc_url_raw(trim($input['domain'])) : '';
@@ -80,6 +113,10 @@ class TT_Live_DE {
         return $output;
     }
 
+    /**
+     * Gibt die Einstellungsseite im Backend aus, inklusive einer
+     * Dokumentation der verfügbaren Shortcodes mit Beispielen.
+     */
     public function render_settings_page(): void {
         ?>
         <div class="wrap">
@@ -102,10 +139,17 @@ class TT_Live_DE {
         <?php
     }
 
+    /**
+     * Gibt den Beschreibungstext oberhalb der Einstellungsfelder aus.
+     */
     public function render_main_section(): void {
         echo '<p>Trage hier die Basis-Domain der gewünschten tischtennislive.de-Installation ein.</p>';
     }
 
+    /**
+     * Rendert das Eingabefeld für die Basis-Domain der
+     * tischtennislive.de-Installation (z. B. https://segeberg.tischtennislive.de).
+     */
     public function render_domain_field(): void {
         $options = get_option($this->option_name);
         $domain = $options['domain'] ?? 'https://segeberg.tischtennislive.de';
@@ -117,6 +161,10 @@ class TT_Live_DE {
         echo '<p class="description">z. B. https://segeberg.tischtennislive.de (ohne abschließendes /)</p>';
     }
 
+    /**
+     * Rendert das Eingabefeld für die Cache-Dauer in Minuten.
+     * Der Wert 0 deaktiviert den Cache vollständig.
+     */
     public function render_cache_minutes_field(): void {
         $options = get_option($this->option_name);
         $cache_minutes = $options['cache_minutes'] ?? 15;
@@ -128,6 +176,12 @@ class TT_Live_DE {
         echo '<p class="description">Dauer in Minuten, für die die XML-Daten zwischengespeichert werden. 0 deaktiviert den Cache.</p>';
     }
 
+    /**
+     * Liest die Plugin-Einstellungen aus der Datenbank und ergänzt sie
+     * um Standardwerte, falls noch keine Optionen gespeichert wurden.
+     *
+     * @return array Einstellungen mit den Schlüsseln 'domain' und 'cache_minutes'.
+     */
     private function get_options(): array {
         $defaults = [
             'domain' => 'https://segeberg.tischtennislive.de',
@@ -137,6 +191,17 @@ class TT_Live_DE {
         return is_array($options) ? array_merge($defaults, $options) : $defaults;
     }
 
+    /**
+     * Ruft eine XML-Datei per HTTP ab und parst sie.
+     *
+     * Das Ergebnis wird als WordPress-Transient zwischengespeichert
+     * (Schlüssel: md5-Hash der URL), sofern die Cache-Dauer > 0 ist.
+     * Der HTTP-Timeout beträgt 15 Sekunden.
+     *
+     * @param string $url Vollständige Export-URL.
+     * @return SimpleXMLElement|false Geparstes XML oder false bei Fehlern
+     *                                (HTTP-Fehler, ungültiges XML).
+     */
     private function fetch_xml(string $url) {
         $options = $this->get_options();
         $transient_key = 'tt_live_de_' . md5($url);
@@ -166,6 +231,16 @@ class TT_Live_DE {
         return $xml !== false ? $xml : false;
     }
 
+    /**
+     * Baut die URL zur XML-Export-Schnittstelle (Export/default.aspx).
+     *
+     * Die Parameter 'Format=XML' und 'SportArt=96' (Tischtennis) werden
+     * immer gesetzt und können durch $params ergänzt bzw. überschrieben werden.
+     *
+     * @param string $domain Basis-Domain der tischtennislive.de-Installation.
+     * @param array  $params Zusätzliche Query-Parameter (z. B. LigaID, Area, Runde).
+     * @return string Vollständige, URL-kodierte Export-URL.
+     */
     private function build_url(string $domain, array $params): string {
         $base = rtrim($domain, '/');
         $base .= '/Export/default.aspx';
@@ -176,6 +251,14 @@ class TT_Live_DE {
         return add_query_arg($params, $base);
     }
 
+    /**
+     * Shortcode [tt_tabelle]: Gibt die Ligatabelle als HTML-Tabelle aus.
+     *
+     * Beispiel: [tt_tabelle ligaid="21730"]
+     *
+     * @param array $atts Shortcode-Attribute; 'ligaid' ist erforderlich.
+     * @return string HTML-Ausgabe der Tabelle oder eine Fehlermeldung.
+     */
     public function render_tabelle(array $atts): string {
         $options = $this->get_options();
         $atts = shortcode_atts(['ligaid' => ''], $atts, 'tt_tabelle');
@@ -214,6 +297,7 @@ class TT_Live_DE {
         $output .= '</tr></thead>';
         $output .= '<tbody>';
 
+        // Pro Mannschaft eine Tabellenzeile mit allen Statistik-Werten ausgeben.
         foreach ($xml->Content->Mannschaft as $mannschaft) {
             $saetze = ((int) $mannschaft->SpielePlus) . ':' . ((int) $mannschaft->SpieleMinus);
             $baelle = ((int) $mannschaft->PunktePlus) . ':' . ((int) $mannschaft->PunkteMinus);
@@ -238,6 +322,16 @@ class TT_Live_DE {
         return $output;
     }
 
+    /**
+     * Shortcode [tt_spielplan]: Gibt den Spielplan einer Liga/Runde aus.
+     *
+     * Beispiel: [tt_spielplan ligaid="21730" runde="1" teamID="137677"]
+     *
+     * @param array $atts Shortcode-Attribute:
+     *                    'ligaid' (erforderlich), 'runde' (Standard: 1)
+     *                    und 'teamid' (optional, filtert auf eine Mannschaft).
+     * @return string HTML-Ausgabe des Spielplans oder eine Fehlermeldung.
+     */
     public function render_spielplan(array $atts): string {
         $options = $this->get_options();
         $atts = shortcode_atts([
@@ -284,10 +378,12 @@ class TT_Live_DE {
             $heimteamid = (string) $spiel->HeimTeamID;
             $gastteamid = (string) $spiel->GastTeamID;
 
+            // Optionaler Team-Filter: Spiele ohne Beteiligung des Teams überspringen.
             if (!empty($teamid) && $heimteamid !== $teamid && $gastteamid !== $teamid) {
                 continue;
             }
 
+            // Datum im WordPress-Datumsformat der Seite ausgeben.
             $datum = date_i18n(get_option('date_format'), strtotime((string) $spiel->Datum));
             $ergebnis = (string) $spiel->Ergebnis;
             $link = (string) $spiel->Link;
@@ -299,6 +395,7 @@ class TT_Live_DE {
             $output .= '<td>' . esc_html((string) $spiel->Gastmannschaft) . '</td>';
             $output .= '<td>' . esc_html((string) $spiel->SpSt) . '</td>';
             $output .= '<td>';
+            // Ergebnis verlinken, falls ein Link zum Spielbericht vorhanden ist.
             if (!empty($link)) {
                 $output .= '<a href="' . esc_url($link) . '" target="_blank" rel="noopener noreferrer">' . esc_html($ergebnis) . '</a>';
             } else {
@@ -316,4 +413,5 @@ class TT_Live_DE {
     }
 }
 
+// Plugin-Instanz erzeugen; alle Hooks werden im Konstruktor registriert.
 new TT_Live_DE();
