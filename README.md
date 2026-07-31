@@ -9,7 +9,7 @@ Mit diesem WordPress-Plugin können Tabellen und Spielpläne von Tischtennis-Man
 
 ## Funktionalitäten
 
-- Anzeige der **Ligatabelle** (Platz, Mannschaft, Spiele, Siege, Unentschieden, Niederlagen, Sätze, Bälle, Punkte) inkl. Liganae, Verband und Datenstand.
+- Anzeige der **Ligatabelle** (Platz, Mannschaft, Spiele, Siege, Unentschieden, Niederlagen, Sätze, Bälle, Punkte) inkl. Ligen, Verband und Datenstand.
 - Anzeige des **Spielplans** einer Liga und Runde (Datum, Uhrzeit, Heim, Gast, Halle, Ergebnis) mit optionalem Filter auf eine bestimmte Mannschaft (Team-ID).
 - Ergebnisse werden – sofern vorhanden – mit einem **Link zum Spielbericht** versehen (öffnet in neuem Tab).
 - **Caching** der XML-Daten über WordPress-Transients (konfigurierbar), um die Ladezeiten zu reduzieren und den Server zu schonen.
